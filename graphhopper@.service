@@ -29,7 +29,7 @@ ExecStartPre=/opt/graphhopper/freeze-config.sh --check %i
 # Named without a version on purpose. freeze-config.sh freezes the versioned
 # template under this fixed name, so bumping the jar does not have to be done
 # here and in every existing freeze at the same instant.
-ExecStart=java -Xms1g -Xmx4g -jar run/instance.%i/graphhopper.jar server run/instance.%i/config.yml
+ExecStart=java -Xms1g -Xmx16g -jar run/instance.%i/graphhopper.jar server run/instance.%i/config.yml
 Restart=on-failure
 RestartSec=30
 
