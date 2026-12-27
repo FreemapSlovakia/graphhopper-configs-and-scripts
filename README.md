@@ -490,7 +490,7 @@ across 1366 stops, alongside 2177 rail routes and 2312 trips from ZSSK.
 ## Building the jar
 
 `graphhopper-web-11.1.jar` is **not** the official release jar. Two commits are
-cherry-picked onto the 11.1 tag, and three more are applied from `patches/`.
+cherry-picked onto the 11.1 tag, and four more are applied from `patches/`.
 11.1 is 11.0 plus a security fix to custom-model condition parsing, cut from
 the `11.x` branch, so it carries none of them.
 
@@ -574,6 +574,18 @@ tests. **Send it upstream before treating it as ours**: if it is merged this
 becomes a backport that disappears at the next release, like the three above it,
 rather than a second patch we own forever.
 
+The sixth is another candidate for upstream:
+`patches/0006-isochrone-max-visited-nodes.patch` adds the config key
+`isochrone.max_visited_nodes`, past which `/isochrone` answers 400 "Area too
+large". Nothing else bounds an isochrone: `routing.timeout_ms` and
+`routing.max_visited_nodes` do not apply to it, each visited node keeps a label
+on the heap, and a client that hangs up does not stop the search. Without the
+limit, requests for up to ten hours by car exhausted the 16 GB heap and failed
+the small isochrones running beside them. The count depends on how dense the
+network is as much as on the time: an hour by car is some 4.4 million nodes
+around Stuttgart, so 3 million refuses that one. `/spt` shares the search but
+not the limit.
+
 Rather than run `12.0-SNAPSHOT` — ten months of unreleased changes, including
 `CustomWeighting` returning 10× its previous values, `max_speed` becoming a
 required encoded value, and country rules moving into parsers — the release is
@@ -595,20 +607,21 @@ than updated in place: a run that died half way through a `git am` leaves a tree
 that looks finished and is not, and the checks below would be the only thing
 standing between that and a graph built by the wrong jar.
 
-The patches are taken from the directory rather than listed, so adding `0006` is
+The patches are taken from the directory rather than listed, so adding `0007` is
 a commit and nothing else. The cherry-picks *are* listed, in `CHERRY_PICKS` at
 the top of the script, because each is one specific unreleased upstream commit
 that leaves the list the moment a release carries it.
 
-It then runs the tests both patched classes carry rather than trusting the
+It then runs the tests the patched classes carry rather than trusting the
 build. `-DfailIfNoTests=false` is required, not optional: `-am` also runs the
 `test` phase in `web-api`, where the filter matches nothing and Surefire would
 otherwise abort the reactor.
 
-Then it proves all five landed **in the artifact** — `SonnyProvider` present,
+Then it proves all six landed **in the artifact** — `SonnyProvider` present,
 the `isFerry` condition on `OSMReader`'s sampling path, two `maxSlopeEnc`
 references on `SlopeCalculator`'s short-edge return, two `TrailColour` classes,
-and `pt.blocked_route_types` in `PtRouteResource`'s constant pool. That last one
+`isochrone.max_visited_nodes` in `IsochroneResource`, and
+`pt.blocked_route_types` in `PtRouteResource`'s constant pool. That last one
 needs `javap -v`, not `-c`: 0005's only trace in the bytecode is a `@QueryParam`
 annotation value, which `-c` does not print — a check written with `-c` would
 report it missing from a jar that has it.

@@ -111,7 +111,7 @@ for pick in "${CHERRY_PICKS[@]}"; do
 done
 
 # Everything in patches/, in name order, rather than a list to keep in step
-# with the directory: adding 0006 should be a commit and nothing else.
+# with the directory: adding 0007 should be a commit and nothing else.
 shopt -s nullglob
 patches=(patches/*.patch)
 shopt -u nullglob
@@ -131,14 +131,14 @@ echo "Building"
 nice -n 10 "${mvn[@]}" -DskipTests -pl web -am package \
   || fail "the build failed"
 
-# Both patched classes carry tests, so they are run rather than trusted.
+# The patched classes carry tests, so they are run rather than trusted.
 # -DfailIfNoTests=false is required, not optional: -am also runs the test phase
 # in web-api, where the filter matches nothing and surefire would otherwise
 # abort the reactor.
 echo "Running the tests the patches carry"
-nice -n 10 "${mvn[@]}" -pl core -am test -Dtest=SlopeCalculatorTest,OSMTrailColourParserTest -DfailIfNoTests=false \
+nice -n 10 "${mvn[@]}" -pl core -am test -Dtest=SlopeCalculatorTest,OSMTrailColourParserTest,ShortestPathTreeTest -DfailIfNoTests=false \
   || fail "the core tests failed"
-nice -n 10 "${mvn[@]}" -pl web -am test -Dtest=PtRouteResourceTest -DfailIfNoTests=false \
+nice -n 10 "${mvn[@]}" -pl web -am test -Dtest=PtRouteResourceTest,IsochroneResourceTest -DfailIfNoTests=false \
   || fail "the web tests failed"
 
 built="$src/web/target/graphhopper-web-${POM_VERSION}.jar"
@@ -188,6 +188,11 @@ unzip -p "$built" com/graphhopper/resources/PtRouteResource.class > "$tmp/PtRout
   || fail "the jar has no com/graphhopper/resources/PtRouteResource.class — has upstream moved it?"
 grep -q 'pt\.blocked_route_types' <<<"$(javap -v -p "$tmp/PtRouteResource.class")" \
   || fail "patches/0005 (pt.blocked_route_types) is not in the jar"
+
+unzip -p "$built" com/graphhopper/resources/IsochroneResource.class > "$tmp/IsochroneResource.class" \
+  || fail "the jar has no com/graphhopper/resources/IsochroneResource.class — has upstream moved it?"
+grep -q 'isochrone\.max_visited_nodes' <<<"$(javap -c -p "$tmp/IsochroneResource.class")" \
+  || fail "patches/0006 (isochrone.max_visited_nodes) is not in the jar"
 
 # Not a failure, and not something anything else will ever mention. We carry
 # copies of two upstream pedestrian models; when upstream edits its own, the

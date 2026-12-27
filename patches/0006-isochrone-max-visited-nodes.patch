@@ -1,0 +1,150 @@
+From 027a37793bf730785a3fb1dd2237d78c1d3db241 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Martin=20=C5=BDdila?= <m.zdila@gmail.com>
+Date: Sun, 27 Dec 2026 06:57:10 +0100
+Subject: [PATCH] limit the nodes an isochrone may visit:
+ isochrone.max_visited_nodes
+
+/isochrone explores until its time, distance or weight limit is reached, and
+nothing bounds how much of the graph that is: routing.max_visited_nodes and
+routing.timeout_ms do not apply to it. Every visited node keeps a label on the
+heap, so one request for hours by car can exhaust it and fail every isochrone
+running beside it.
+
+ShortestPathTree now throws MaximumNodesExceededException past the limit, which
+/isochrone answers with a 400. Unlimited unless configured.
+---
+ .../isochrone/algorithm/ShortestPathTree.java | 11 +++++++++
+ .../algorithm/ShortestPathTreeTest.java       | 23 +++++++++++++++++++
+ .../resources/IsochroneResource.java          |  1 +
+ .../resources/IsochroneResourceTest.java      | 12 ++++++++++
+ 4 files changed, 47 insertions(+)
+
+diff --git a/core/src/main/java/com/graphhopper/isochrone/algorithm/ShortestPathTree.java b/core/src/main/java/com/graphhopper/isochrone/algorithm/ShortestPathTree.java
+index c89d8ca1e..91abdf745 100644
+--- a/core/src/main/java/com/graphhopper/isochrone/algorithm/ShortestPathTree.java
++++ b/core/src/main/java/com/graphhopper/isochrone/algorithm/ShortestPathTree.java
+@@ -27,6 +27,7 @@ import com.graphhopper.routing.weighting.Weighting;
+ import com.graphhopper.storage.Graph;
+ import com.graphhopper.util.EdgeIterator;
+ import com.graphhopper.util.GHUtility;
++import com.graphhopper.util.exceptions.MaximumNodesExceededException;
+ 
+ import java.util.ArrayList;
+ import java.util.Collection;
+@@ -89,6 +90,7 @@ public class ShortestPathTree extends AbstractRoutingAlgorithm {
+     private final PriorityQueue<IsoLabel> queueByWeighting; // a.k.a. the Dijkstra queue
+     private PriorityQueue<IsoLabel> queueByZ; // so we know when we are finished
+     private int visitedNodes;
++    private int maxVisitedNodes = Integer.MAX_VALUE;
+     private double limit = -1;
+     private ExploreType exploreType = TIME;
+     private final boolean reverseFlow;
+@@ -130,6 +132,13 @@ public class ShortestPathTree extends AbstractRoutingAlgorithm {
+         this.queueByZ = new PriorityQueue<>(1000, comparingDouble(l -> l.weight));
+     }
+ 
++    /**
++     * The search throws a {@link MaximumNodesExceededException} once it has visited more nodes than this.
++     */
++    public void setMaxVisitedNodes(int maxVisitedNodes) {
++        this.maxVisitedNodes = maxVisitedNodes;
++    }
++
+     public void search(int from, final Consumer<IsoLabel> consumer) {
+         checkAlreadyRun();
+         IsoLabel currentLabel = new IsoLabel(from, -1, 0, 0, 0, null);
+@@ -147,6 +156,8 @@ public class ShortestPathTree extends AbstractRoutingAlgorithm {
+             }
+             currentLabel.deleted = true;
+             visitedNodes++;
++            if (visitedNodes > maxVisitedNodes)
++                throw new MaximumNodesExceededException("Area too large - maximum number of nodes exceeded: " + maxVisitedNodes, maxVisitedNodes);
+ 
+             EdgeIterator iter = edgeExplorer.setBaseNode(currentLabel.node);
+             while (iter.next()) {
+diff --git a/core/src/test/java/com/graphhopper/isochrone/algorithm/ShortestPathTreeTest.java b/core/src/test/java/com/graphhopper/isochrone/algorithm/ShortestPathTreeTest.java
+index a1d7a3cdf..1dea5cea3 100644
+--- a/core/src/test/java/com/graphhopper/isochrone/algorithm/ShortestPathTreeTest.java
++++ b/core/src/test/java/com/graphhopper/isochrone/algorithm/ShortestPathTreeTest.java
+@@ -18,6 +18,7 @@ import com.graphhopper.util.CustomModel;
+ import com.graphhopper.util.EdgeIterator;
+ import com.graphhopper.util.EdgeIteratorState;
+ import com.graphhopper.util.GHUtility;
++import com.graphhopper.util.exceptions.MaximumNodesExceededException;
+ import org.junit.jupiter.api.AfterEach;
+ import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.Test;
+@@ -155,6 +156,28 @@ public class ShortestPathTreeTest {
+         assertArrayEquals(new int[]{1, 7}, isochroneEdges.stream().mapToInt(l -> l.node).sorted().toArray());
+     }
+ 
++    @Test
++    public void testMaxVisitedNodes() {
++        ShortestPathTree unlimited = new ShortestPathTree(graph, createWeighting(), false, TraversalMode.NODE_BASED);
++        unlimited.setTimeLimit(26_000);
++        unlimited.search(0, l -> {
++        });
++        int visitedNodes = unlimited.getVisitedNodes();
++
++        ShortestPathTree enough = new ShortestPathTree(graph, createWeighting(), false, TraversalMode.NODE_BASED);
++        enough.setTimeLimit(26_000);
++        enough.setMaxVisitedNodes(visitedNodes);
++        enough.search(0, l -> {
++        });
++        assertEquals(visitedNodes, enough.getVisitedNodes());
++
++        ShortestPathTree tooFew = new ShortestPathTree(graph, createWeighting(), false, TraversalMode.NODE_BASED);
++        tooFew.setTimeLimit(26_000);
++        tooFew.setMaxVisitedNodes(visitedNodes - 1);
++        assertThrows(MaximumNodesExceededException.class, () -> tooFew.search(0, l -> {
++        }));
++    }
++
+     @Test
+     public void testSPT26Seconds() {
+         List<ShortestPathTree.IsoLabel> result = new ArrayList<>();
+diff --git a/web-bundle/src/main/java/com/graphhopper/resources/IsochroneResource.java b/web-bundle/src/main/java/com/graphhopper/resources/IsochroneResource.java
+index c58a14ae1..a9786a266 100644
+--- a/web-bundle/src/main/java/com/graphhopper/resources/IsochroneResource.java
++++ b/web-bundle/src/main/java/com/graphhopper/resources/IsochroneResource.java
+@@ -103,6 +103,7 @@ public class IsochroneResource {
+         QueryGraph queryGraph = QueryGraph.create(graph, snap);
+         TraversalMode traversalMode = profile.hasTurnCosts() ? EDGE_BASED : NODE_BASED;
+         ShortestPathTree shortestPathTree = new ShortestPathTree(queryGraph, queryGraph.wrapWeighting(weighting), reverseFlow, traversalMode);
++        shortestPathTree.setMaxVisitedNodes(config.getInt("isochrone.max_visited_nodes", Integer.MAX_VALUE));
+ 
+         double limit;
+         ToDoubleFunction<ShortestPathTree.IsoLabel> fz;
+diff --git a/web/src/test/java/com/graphhopper/application/resources/IsochroneResourceTest.java b/web/src/test/java/com/graphhopper/application/resources/IsochroneResourceTest.java
+index 9f698eeaa..fef11e6f6 100644
+--- a/web/src/test/java/com/graphhopper/application/resources/IsochroneResourceTest.java
++++ b/web/src/test/java/com/graphhopper/application/resources/IsochroneResourceTest.java
+@@ -58,6 +58,7 @@ public class IsochroneResourceTest {
+                 putObject("datareader.file", "../core/files/andorra.osm.pbf").
+                 putObject("import.osm.ignored_highways", "").
+                 putObject("graph.location", DIR).
++                putObject("isochrone.max_visited_nodes", 3_000).
+                 putObject("graph.encoded_values", "car_access, car_average_speed").
+                 setProfiles(Arrays.asList(
+                         TestProfiles.accessAndSpeed("fast_car", "car").setTurnCostsConfig(TurnCostsConfig.car()),
+@@ -96,6 +97,17 @@ public class IsochroneResourceTest {
+         assertFalse(polygon1.contains(geometryFactory.createPoint(new Coordinate(1.635246, 42.53841))));
+     }
+ 
++    @Test
++    public void requestExceedingMaxVisitedNodes() {
++        BodyAndStatus response = getWithStatus(clientTarget(app, "/isochrone")
++                .queryParam("profile", "fast_car")
++                .queryParam("point", "42.531073,1.573792")
++                .queryParam("time_limit", 10 * 60 * 60));
++
++        assertEquals(400, response.getStatus());
++        assertEquals("Area too large - maximum number of nodes exceeded: 3000", response.getBody().get("message").asText());
++    }
++
+     @Test
+     public void requestByTimeLimitNoTurnRestrictions() {
+         JsonFeatureCollection featureCollection = clientTarget(app, "/isochrone")
+-- 
+2.53.0
+
