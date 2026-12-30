@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Build the jar this deployment runs: the 11.1 release, plus the two upstream
+# Build the jar this deployment runs: the 11.2 release, plus the two upstream
 # commits it predates and the patches we carry on top.
 #
 # Run it on its own to check that a patch still applies and its tests still
@@ -26,10 +26,10 @@ exec 3>&1 1>&2
 UPSTREAM=https://github.com/graphhopper/graphhopper.git
 
 # The release everything is built on.
-BASE=11.1
+BASE=11.2
 
 # The version maven writes into the artifact's name, which is the tag's pom and
-# not the tag: 11.1's pom still says 11.0-SNAPSHOT.
+# not the tag: 11.2's pom still says 11.0-SNAPSHOT.
 POM_VERSION=11.0-SNAPSHOT
 
 # Upstream commits, cherry-picked only because they are unreleased. Each one
@@ -42,7 +42,7 @@ CHERRY_PICKS=(
 # The name the template is installed under. freeze-config.sh names it too, and
 # a version bump has to move both — so this is checked against that file rather
 # than read from it, leaving the bump a deliberate edit in each place.
-JAR=graphhopper-web-11.1.jar
+JAR=graphhopper-web-11.2.jar
 
 # git cherry-pick and git am both write commits, and git refuses to write one
 # for somebody it cannot name. The service user this runs as has no identity and

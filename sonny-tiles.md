@@ -204,7 +204,7 @@ governs. Worth re-checking there before any larger redistribution.
 
 The `sonny` provider was added in
 [PR #3183](https://github.com/graphhopper/graphhopper/pull/3183) (Nov 2025),
-**after the 11.0 release**, and is not on the `11.x` branch, so 11.1 lacks it
+**after the 11.0 release**, and is not on the `11.x` branch, so 11.2 lacks it
 too. On a stock jar this config aborts the import immediately with
 
 ```
